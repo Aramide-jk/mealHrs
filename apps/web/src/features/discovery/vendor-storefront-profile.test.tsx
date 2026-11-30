@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { asAreaId, asVendorId, ngn, type Vendor } from "@mealhrs/domain";
 import { describe, expect, it } from "vitest";
 import { DeliveryPreviewProvider } from "@/lib/delivery-preview-context";
@@ -92,7 +92,7 @@ const sampleDashboard = {
 };
 
 describe("VendorStorefrontProfile", () => {
-  it("renders live pickup address, landmark, collection window, announcement, and specialty tags", () => {
+  it("uses compact profile tabs and keeps pickup details in About", () => {
     render(
       <CustomerContextProvider initialAreaId={asAreaId("area-ikotun")} initialAreas={[{ id: asAreaId("area-ikotun"), name: "Ikotun", state: "Lagos" }]}>
         <StorefrontPreviewProvider dashboard={sampleDashboard}>
@@ -110,18 +110,10 @@ describe("VendorStorefrontProfile", () => {
       </CustomerContextProvider>,
     );
 
-    // Fulfillment mode
+    // Fulfillment mode remains visible in the social profile header.
     expect(screen.getByText(/Delivery and pickup/i)).toBeInTheDocument();
-
-    // Announcement notice
-    expect(screen.getByRole("region", { name: "Kitchen announcement" })).toHaveTextContent(
-      "Weekend party jollof pre-orders close every Friday at 6:00 PM.",
-    );
-
-    // Specialty chips
-    expect(screen.getByText("100% Homemade")).toBeInTheDocument();
-    expect(screen.getByText("Halal")).toBeInTheDocument();
-    expect(screen.getByText("Party Catering")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Posts" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("100% Homemade")).not.toBeInTheDocument();
 
     // WhatsApp contact button
     expect(screen.getByRole("link", { name: /WhatsApp/i })).toHaveAttribute(
@@ -129,14 +121,11 @@ describe("VendorStorefrontProfile", () => {
       "https://wa.me/2348030001190",
     );
 
-    // Pickup address details in About section
-    expect(screen.getByText("14 Adeola Odeku St, Victoria Island, Lagos")).toBeInTheDocument();
-    expect(screen.getByText("Beside Silverbird Galleria")).toBeInTheDocument();
-    expect(screen.getByText("Daily 11:00 AM–7:30 PM")).toBeInTheDocument();
-    expect(screen.getByText(/Gate buzzer #4B/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About" }));
 
-    // Delivery coverage details
-    expect(screen.getAllByText(/Ikotun/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Min order ₦3,000/i)).toBeInTheDocument();
+    // Pickup details belong only to the About tab.
+    expect(screen.getByText("14 Adeola Odeku St, Victoria Island, Lagos")).toBeInTheDocument();
+    expect(screen.getByText("Daily 11:00 AM–7:30 PM")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About" })).toHaveAttribute("aria-selected", "true");
   });
 });

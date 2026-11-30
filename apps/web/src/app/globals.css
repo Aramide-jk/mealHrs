@@ -459,6 +459,27 @@ p {
   color: var(--color-green-600);
 }
 
+@media (max-width: 780px) {
+  .mobile-nav {
+    min-height: 60px;
+    padding: 5px 14px max(5px, env(safe-area-inset-bottom));
+  }
+
+  .mobile-nav a {
+    gap: 1px;
+    font-size: 0.58rem;
+  }
+
+  .mobile-nav a svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  body {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+}
+
 .button {
   min-height: 42px;
   display: inline-flex;
