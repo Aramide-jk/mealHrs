@@ -19,6 +19,7 @@ import {
   asDishId,
   asOrderId,
   asMealDropId,
+  asSocialPostId,
   ngn,
 } from "@mealhrs/domain";
 
@@ -29,6 +30,22 @@ let platformKillswitch = {
   updatedAt: new Date().toISOString(),
   updatedBy: "system",
 };
+
+export function toMenuOffer(dish: typeof dishesTable.$inferSelect) {
+  return {
+    id: `offer-${dish.id}`,
+    dishId: asDishId(dish.id),
+    vendorId: asVendorId(dish.vendorId),
+    orderingMode: "immediate" as const,
+    price: ngn(dish.priceNgn),
+    isAvailable: dish.isAvailable,
+    availability: dish.isAvailable
+      ? { status: "available_now" as const, preparationEstimate: "25–35 min" }
+      : { status: "unavailable" as const, reason: "Sold out for today" },
+    availableFulfillment: ["delivery", "pickup"] as const,
+    type: "immediate" as const,
+  };
+}
 
 export function buildServer(): FastifyInstance {
   const app = fastify({ logger: false });
@@ -128,16 +145,7 @@ export function buildServer(): FastifyInstance {
               optionGroups: JSON.parse(featuredDish.optionGroups),
             }
           : undefined,
-        offer: featuredDish
-          ? {
-              id: `offer-${featuredDish.id}`,
-              dishId: asDishId(featuredDish.id),
-              vendorId: asVendorId(featuredDish.vendorId),
-              price: ngn(featuredDish.priceNgn),
-              isAvailable: featuredDish.isAvailable,
-              type: "immediate" as const,
-            }
-          : undefined,
+        offer: featuredDish ? toMenuOffer(featuredDish) : undefined,
       };
     });
 
@@ -177,14 +185,7 @@ export function buildServer(): FastifyInstance {
           allergens: JSON.parse(d.allergens),
           optionGroups: JSON.parse(d.optionGroups),
         },
-        offer: {
-          id: `offer-${d.id}`,
-          dishId: asDishId(d.id),
-          vendorId: asVendorId(d.vendorId),
-          price: ngn(d.priceNgn),
-          isAvailable: d.isAvailable,
-          type: "immediate" as const,
-        },
+        offer: toMenuOffer(d),
         vendor: vendor
           ? {
               id: asVendorId(vendor.id),
@@ -315,14 +316,7 @@ export function buildServer(): FastifyInstance {
           allergens: JSON.parse(dish.allergens),
           optionGroups: JSON.parse(dish.optionGroups),
         },
-        offer: {
-          id: `offer-${dish.id}`,
-          dishId: asDishId(dish.id),
-          vendorId: asVendorId(dish.vendorId),
-          price: ngn(dish.priceNgn),
-          isAvailable: dish.isAvailable,
-          type: "immediate" as const,
-        },
+        offer: toMenuOffer(dish),
         vendor: vendor
           ? {
               id: asVendorId(vendor.id),
@@ -389,14 +383,7 @@ export function buildServer(): FastifyInstance {
         allergens: JSON.parse(d.allergens),
         optionGroups: JSON.parse(d.optionGroups),
       },
-      offer: {
-        id: `offer-${d.id}`,
-        dishId: asDishId(d.id),
-        vendorId: asVendorId(d.vendorId),
-        price: ngn(d.priceNgn),
-        isAvailable: d.isAvailable,
-        type: "immediate" as const,
-      },
+      offer: toMenuOffer(d),
     }));
   });
 
@@ -451,14 +438,7 @@ export function buildServer(): FastifyInstance {
         allergens: JSON.parse(dish.allergens),
         optionGroups: JSON.parse(dish.optionGroups),
       },
-      offer: {
-        id: `offer-${dish.id}`,
-        dishId: asDishId(dish.id),
-        vendorId: asVendorId(dish.vendorId),
-        price: ngn(dish.priceNgn),
-        isAvailable: dish.isAvailable,
-        type: "immediate" as const,
-      },
+      offer: toMenuOffer(dish),
       vendor: vendor
         ? {
             id: asVendorId(vendor.id),
@@ -491,13 +471,10 @@ export function buildServer(): FastifyInstance {
       return reply.code(404).send({ error: "Offer not found" });
     }
 
+    const offer = toMenuOffer(dish);
     return {
+      ...offer,
       id: offerId,
-      dishId: asDishId(dish.id),
-      vendorId: asVendorId(dish.vendorId),
-      price: ngn(dish.priceNgn),
-      isAvailable: dish.isAvailable,
-      type: "immediate" as const,
     };
   });
 
@@ -742,6 +719,14 @@ export function buildServer(): FastifyInstance {
     const orderId = `order-mh-${Math.floor(10000 + Math.random() * 90000)}`;
     const reference = `MH-${Math.floor(20000 + Math.random() * 80000)}`;
     const paystackRef = `pstk_${Math.random().toString(36).substring(2, 12)}`;
+    const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    const hasLivePaystackKey = Boolean(
+      paystackSecret &&
+      (paystackSecret.startsWith("sk_test_") || paystackSecret.startsWith("sk_live_")) &&
+      !paystackSecret.includes("placeholder")
+    );
+
+    const initialPaymentStatus = body.paymentStatus ?? (hasLivePaystackKey ? "pending" : "paid");
 
     const newOrder = {
       id: orderId,
@@ -755,7 +740,7 @@ export function buildServer(): FastifyInstance {
       packagingFeeNgn: Number(body.packagingFeeNgn ?? 300),
       fulfillmentMode: body.fulfillmentMode ?? "delivery",
       fulfillmentStatus: "received",
-      paymentStatus: "paid",
+      paymentStatus: initialPaymentStatus,
       deliveryAddress: body.deliveryAddress ?? "12 Community Road, Ikotun, Lagos",
       customerName: body.customerName ?? "Teni Adebayo",
       customerPhone: body.customerPhone ?? "+234 803 123 4567",
@@ -764,6 +749,45 @@ export function buildServer(): FastifyInstance {
     };
 
     await db.insert(ordersTable).values(newOrder);
+
+    let authorizationUrl = `https://checkout.paystack.com/${paystackRef}`;
+    const callbackUrl = body.callbackUrl || `http://localhost:3000/checkout/payment-result?orderId=${orderId}&reference=${paystackRef}`;
+
+    // If a live/test Paystack secret key is provided, initialize a real Paystack transaction
+    if (hasLivePaystackKey && paystackSecret) {
+      try {
+        const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${paystackSecret}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: body.customerEmail || "customer@mealhrs.com",
+            amount: Math.round(Number(newOrder.totalNgn) * 100), // in kobo
+            reference: paystackRef,
+            callback_url: callbackUrl,
+            metadata: {
+              orderId,
+              orderReference: reference,
+              vendorId: newOrder.vendorId,
+              vendorName: newOrder.vendorName,
+              customerName: newOrder.customerName,
+            },
+          }),
+        });
+
+        const paystackJson = (await paystackRes.json()) as any;
+        if (paystackJson.status && paystackJson.data?.authorization_url) {
+          authorizationUrl = paystackJson.data.authorization_url;
+        }
+      } catch (err) {
+        // Fall back gracefully if Paystack network is unreachable
+      }
+    } else if (!hasLivePaystackKey && body.callbackUrl) {
+      const sep = body.callbackUrl.includes("?") ? "&" : "?";
+      authorizationUrl = `${body.callbackUrl}${sep}orderId=${orderId}&reference=${paystackRef}`;
+    }
 
     return reply.code(201).send({
       success: true,
@@ -776,7 +800,7 @@ export function buildServer(): FastifyInstance {
         fulfillmentMode: newOrder.fulfillmentMode,
         fulfillmentStatus: "scheduled",
         orderStatus: "confirmed",
-        paymentStatus: "paid",
+        paymentStatus: newOrder.paymentStatus,
         fulfillmentWindow: "35–50 min",
         subtotal: ngn(newOrder.subtotalNgn),
         deliveryFee: ngn(newOrder.deliveryFeeNgn),
@@ -786,7 +810,7 @@ export function buildServer(): FastifyInstance {
         items: body.items ?? [],
         events: [{ label: "Order placed", occurredAt: "Just now", detail: "Payment received." }],
       },
-      paystackAuthorizationUrl: `https://checkout.paystack.com/${paystackRef}`,
+      paystackAuthorizationUrl: authorizationUrl,
       paystackReference: paystackRef,
     });
   });
@@ -808,12 +832,124 @@ export function buildServer(): FastifyInstance {
     }
 
     const reference = `pstk_${orderId}_${Date.now()}`;
-    const authorizationUrl = `https://checkout.paystack.com/${reference}`;
-    const accessCode = `pstk_acc_${reference}`;
+    let authorizationUrl = `https://checkout.paystack.com/${reference}`;
+    let accessCode = `pstk_acc_${reference}`;
+
+    const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    const hasLivePaystackKey = Boolean(
+      paystackSecret &&
+      (paystackSecret.startsWith("sk_test_") || paystackSecret.startsWith("sk_live_")) &&
+      !paystackSecret.includes("placeholder")
+    );
+
+    if (hasLivePaystackKey && paystackSecret) {
+      try {
+        const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${paystackSecret}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email,
+            amount: Math.round(Number(amountNgn) * 100),
+            reference,
+            callback_url: callbackUrl,
+            metadata: { orderId },
+          }),
+        });
+
+        const paystackJson = (await paystackRes.json()) as any;
+        if (paystackJson.status && paystackJson.data) {
+          authorizationUrl = paystackJson.data.authorization_url;
+          accessCode = paystackJson.data.access_code;
+        }
+      } catch (err) {
+        // Fall back gracefully
+      }
+    }
 
     return {
       authorizationUrl,
       accessCode,
+      reference,
+    };
+  });
+
+  app.get("/v1/payments/paystack/verify/:reference", async (req, reply) => {
+    const { reference } = req.params as { reference: string };
+    const db = getDb();
+    const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    const hasLivePaystackKey = Boolean(
+      paystackSecret &&
+      (paystackSecret.startsWith("sk_test_") || paystackSecret.startsWith("sk_live_")) &&
+      !paystackSecret.includes("placeholder")
+    );
+
+    // Look up order by paystackReference, order reference, or ID
+    const byPaystackRef = await db
+      .select()
+      .from(ordersTable)
+      .where(eq(ordersTable.paystackReference, reference));
+    const byRef = byPaystackRef.length > 0 ? byPaystackRef : await db
+      .select()
+      .from(ordersTable)
+      .where(eq(ordersTable.reference, reference));
+    const order = byRef[0] ?? (await db.select().from(ordersTable).where(eq(ordersTable.id, reference)))[0];
+
+    let isSuccess = false;
+
+    if (hasLivePaystackKey && paystackSecret) {
+      try {
+        const verifyRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+          headers: {
+            Authorization: `Bearer ${paystackSecret}`,
+          },
+        });
+        const verifyJson = (await verifyRes.json()) as any;
+        if (verifyJson.status && verifyJson.data?.status === "success") {
+          isSuccess = true;
+        }
+      } catch (err) {
+        // network or verification failure
+      }
+    } else {
+      // Sandbox fallback: mark verified
+      isSuccess = true;
+    }
+
+    if (order) {
+      if (isSuccess && order.paymentStatus !== "paid") {
+        await db
+          .update(ordersTable)
+          .set({ paymentStatus: "paid", fulfillmentStatus: "received" })
+          .where(eq(ordersTable.id, order.id));
+
+        await db.insert(auditLogsTable).values({
+          id: `audit-${Date.now()}`,
+          adminName: "Paystack Verification Gateway",
+          action: "paystack_payment_verified",
+          target: reference,
+          category: "finance",
+        });
+      }
+
+      return {
+        success: isSuccess,
+        status: isSuccess ? "paid" : order.paymentStatus,
+        orderId: order.id,
+        reference: order.reference,
+        paystackReference: order.paystackReference,
+        amountNgn: order.totalNgn,
+        vendorName: order.vendorName,
+        customerName: order.customerName,
+      };
+    }
+
+    return {
+      success: isSuccess,
+      status: isSuccess ? "paid" : "unknown",
+      orderId: reference,
       reference,
     };
   });
@@ -936,6 +1072,7 @@ export function buildServer(): FastifyInstance {
     const dishes = await db.select().from(dishesTable).where(eq(dishesTable.vendorId, vendor.id));
     const drops = await db.select().from(mealDropsTable).where(eq(mealDropsTable.vendorId, vendor.id));
     const orders = await db.select().from(ordersTable).where(eq(ordersTable.vendorId, vendor.id));
+    const zones = await db.select().from(vendorDeliveryZonesTable).where(eq(vendorDeliveryZonesTable.vendorId, vendor.id));
 
     const vendorEntity = {
       id: asVendorId(vendor.id),
@@ -965,14 +1102,7 @@ export function buildServer(): FastifyInstance {
         allergens: JSON.parse(d.allergens),
         optionGroups: JSON.parse(d.optionGroups),
       },
-      offer: {
-        id: `offer-${d.id}`,
-        dishId: asDishId(d.id),
-        vendorId: asVendorId(d.vendorId),
-        price: ngn(d.priceNgn),
-        isAvailable: d.isAvailable,
-        type: "immediate" as const,
-      },
+      offer: toMenuOffer(d),
     }));
 
     return {
@@ -1061,6 +1191,158 @@ export function buildServer(): FastifyInstance {
         },
       ],
       postInsights: [],
+      deliveryZones: (zones.length > 0 ? zones : [
+        { areaId: "area-ikotun", deliveryFeeNgn: 1200, estimate: "35–50 min", minimumOrderNgn: 2500, enabled: true },
+        { areaId: "area-surulere", deliveryFeeNgn: 1500, estimate: "40–55 min", minimumOrderNgn: 3000, enabled: true },
+      ]).map((z: any) => ({
+        areaId: asAreaId(z.areaId),
+        name: z.areaId === "area-ikotun" ? "Ikotun" : z.areaId === "area-surulere" ? "Surulere" : z.areaId,
+        enabled: z.enabled,
+        deliveryFee: ngn(z.deliveryFeeNgn),
+        estimate: z.estimate,
+        minimumOrder: ngn(z.minimumOrderNgn),
+        immediateEnabled: true,
+        scheduledEnabled: true,
+      })),
+      pickupSettings: {
+        mode: "both" as const,
+        addressNote: "Shared privately only after an eligible pickup order is confirmed.",
+        windowNote: "Daily 11:00 AM–7:30 PM",
+        pickupAddress: "14 Adeola Odeku St, Victoria Island, Lagos",
+        landmark: "Beside Silverbird Galleria",
+      },
+      operatingSchedule: {
+        weeklyHours: [
+          { day: "Monday", open: true, openTime: "10:00", closeTime: "20:00" },
+          { day: "Tuesday", open: true, openTime: "10:00", closeTime: "20:00" },
+          { day: "Wednesday", open: true, openTime: "10:00", closeTime: "20:00" },
+          { day: "Thursday", open: true, openTime: "10:00", closeTime: "20:00" },
+          { day: "Friday", open: true, openTime: "10:00", closeTime: "21:00" },
+          { day: "Saturday", open: true, openTime: "11:00", closeTime: "21:00" },
+          { day: "Sunday", open: true, openTime: "12:00", closeTime: "18:00" },
+        ],
+        maxSimultaneousOrders: 12,
+        pauseImmediate: !vendor.acceptsOrders,
+        pausePreorders: false,
+        specialClosureNote: "",
+      },
+      customers: [
+        {
+          id: "cust-teni",
+          name: "Teni Adebayo",
+          area: "Ikotun",
+          orderCount: orders.length || 1,
+          lastOrderAt: "Today, 12:31 PM",
+          totalSpent: ngn(42600),
+          favoriteDish: "Jollof Rice & Chicken",
+          isFollower: true,
+          lastFeedback: "“Carefully prepared, well packed and exactly as described.”",
+          note: "Prefers plantain packed separately.",
+        },
+      ],
+      teamMembers: [
+        { id: "tm-amaka", name: vendor.name, email: "amaka@amakaskitchen.example", role: "owner" as const, status: "active" as const },
+      ],
+      earnings: {
+        periodLabel: "This week",
+        grossSales: ngn(orders.reduce((sum: number, o: typeof ordersTable.$inferSelect) => sum + o.totalNgn, 28650)),
+        platformFees: ngn(1432),
+        processingFees: ngn(500),
+        adjustments: ngn(0),
+        refunds: ngn(0),
+        collectedAmount: ngn(26718),
+        pendingPayoutAmount: ngn(26718),
+        previewBalance: ngn(26718),
+        note: "Settled securely through Paystack NUBAN transfers.",
+      },
+      transactions: orders.map((o: typeof ordersTable.$inferSelect, idx: number) => ({
+        id: `txn-${idx + 1}`,
+        reference: o.reference,
+        dateLabel: o.createdAt.toLocaleTimeString(),
+        gross: ngn(o.totalNgn),
+        commission: ngn(Math.round(o.totalNgn * 0.05)),
+        processingFee: ngn(Math.round(o.totalNgn * 0.015)),
+        net: ngn(Math.round(o.totalNgn * 0.935)),
+        status: o.paymentStatus === "paid" ? ("settled" as const) : ("pending_payout" as const),
+      })),
+      payoutAccount: {
+        bankName: vendor.bankName ?? "Guaranty Trust Bank (GTBank)",
+        accountNumberMasked: vendor.accountNumber ? `•••• ${vendor.accountNumber.slice(-4)}` : "•••• 4821",
+        accountName: vendor.accountName ?? `${vendor.name} Kitchen Ventures`,
+        settlementSchedule: "Next business day (T+1 via Paystack)",
+        verified: true,
+      },
+      analytics: {
+        periodLabel: "Last 7 days",
+        orderCount: orders.length || 1,
+        immediateOrdersCount: orders.length || 1,
+        mealDropOrdersCount: drops.length,
+        repeatCustomerRate: 34,
+        averageOrderValue: ngn(orders.length ? Math.round(orders.reduce((sum: number, o: typeof ordersTable.$inferSelect) => sum + o.totalNgn, 0) / orders.length) : 4200),
+        acceptanceRate: 98,
+        completionRate: 96,
+        topMeal: dishes[0]?.name ?? "Jollof Rice & Chicken",
+        busyWindow: "12:00–2:00 PM",
+        weeklyActivity: [
+          { label: "Mon", value: 54 },
+          { label: "Tue", value: 38 },
+          { label: "Wed", value: 70 },
+          { label: "Thu", value: 61 },
+          { label: "Fri", value: 88 },
+          { label: "Sat", value: 100 },
+          { label: "Sun", value: 78 },
+        ],
+        topAreas: [
+          { name: "Ikotun", orders: orders.length || 1 },
+        ],
+      },
+      storefront: {
+        displayName: vendor.name,
+        slug: vendor.slug,
+        handle: vendor.handle,
+        category: vendor.category,
+        description: vendor.description,
+        publicArea: vendor.publicArea,
+        orderingHoursLabel: "Mon–Sat 10:00 AM–8:00 PM · Sun 12:00–6:00 PM",
+        instagramHandle: "@amakaskitchen.ng",
+        contactPhone: "+234 803 000 1190",
+        accentPreset: "herb" as const,
+        acceptsOrders: vendor.acceptsOrders,
+        coverUrl: vendor.coverUrl,
+        avatarUrl: vendor.avatarUrl || "/assets/approved-reels-reference.png",
+        announcementNotice: "Weekend party jollof pre-orders close every Friday at 6:00 PM.",
+        announcementEnabled: true,
+        specialtyTags: ["100% Homemade", "Halal", "Party Catering", "No MSG"],
+        whatsAppPhone: "+234 803 000 1190",
+      },
+      settings: {
+        orderNotifications: true,
+        mealDropReminders: true,
+        defaultPreparationEstimate: "25–35 min",
+        supportEmail: "support@mealhrs.example",
+        autoAcceptOrders: false,
+        whatsAppNotifications: true,
+        smsNotifications: true,
+        emailDigest: true,
+      },
+      notifications: [
+        {
+          id: "vn-1",
+          category: "order" as const,
+          title: orders.length > 0 ? `Order ${orders[0].reference} confirmed` : "Kitchen ready for orders",
+          detail: orders.length > 0 ? `${orders[0].customerName} · ${orders[0].fulfillmentMode}` : "Your menu is live.",
+          timeLabel: "14 min ago",
+          unread: true,
+          href: "/vendor/orders",
+        },
+      ],
+      contentDrafts: [
+        {
+          id: asSocialPostId("draft-special"),
+          caption: "Fresh hot batch coming out of the kitchen.",
+          status: "draft" as const,
+        },
+      ],
     };
   });
 

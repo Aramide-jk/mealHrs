@@ -1,5 +1,5 @@
-import { fail, ok, type AppRepositories } from "@mealhrs/contracts";
-import type { AreaId, DishId, MealDropId, OfferId, OrderId, VendorId } from "@mealhrs/domain";
+import { fail, ok, type AppRepositories, type CheckoutInput, type CheckoutResponse } from "@mealhrs/contracts";
+import { asOrderId, ngn, type AreaId, type DishId, type MealDropId, type OfferId, type Order, type OrderId, type VendorId } from "@mealhrs/domain";
 import { addresses, areas, cart, dishes, mealDrops, offers, orders, posts, profile, vendors } from "./data";
 import { vendorDashboard } from "./vendor-dashboard";
 import { adminDashboard } from "./admin-dashboard";
@@ -132,6 +132,45 @@ export const mockRepositories: AppRepositories = {
     async getOrder(orderId: OrderId) {
       const order = orders.find((candidate) => candidate.id === orderId);
       return order ? ok(order) : notFound("Order");
+    },
+    async checkout(input: CheckoutInput) {
+      const orderId = asOrderId(`order-mh-${Math.floor(10000 + Math.random() * 90000)}`);
+      const reference = `MH-${Math.floor(20000 + Math.random() * 80000)}`;
+      const mockOrder: Order = {
+        id: orderId,
+        reference,
+        vendorId: input.vendorId,
+        vendorName: input.vendorName ?? "Independent Kitchen",
+        orderingMode: "immediate",
+        fulfillmentMode: input.fulfillmentMode,
+        fulfillmentStatus: "scheduled",
+        orderStatus: "confirmed",
+        paymentStatus: "paid",
+        fulfillmentWindow: "35–50 min",
+        subtotal: ngn(input.subtotalNgn ?? 8400),
+        deliveryFee: ngn(input.deliveryFeeNgn ?? 800),
+        serviceFee: ngn(input.packagingFeeNgn ?? 300),
+        total: ngn(input.totalNgn),
+        createdAt: new Date().toISOString(),
+        items: input.items,
+        events: [{ label: "Order placed", occurredAt: "Just now", detail: "Payment received." }],
+      };
+      return ok({
+        success: true,
+        order: mockOrder,
+        paystackAuthorizationUrl: `/checkout/payment-result?orderId=${orderId}&reference=${reference}`,
+        paystackReference: `pstk_${orderId}`,
+      });
+    },
+    async verifyPayment(reference: string) {
+      const order = orders.find((candidate) => candidate.reference === reference || candidate.id === reference) ?? orders[0]!;
+      return ok({
+        success: true,
+        status: "paid",
+        orderId: order.id,
+        reference: order.reference,
+        paystackReference: `pstk_${order.id}`,
+      });
     },
   },
   account: {

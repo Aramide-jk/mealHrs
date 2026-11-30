@@ -20,6 +20,7 @@ import type {
   AdminDashboardSnapshot,
 } from "@mealhrs/domain";
 import type { Result } from "./result";
+import type { CheckoutInput, CheckoutResponse } from "./mutations";
 
 export type Page<T> = Readonly<{
   items: readonly T[];
@@ -69,6 +70,14 @@ export interface CommerceRepository {
   getCart(): Promise<Result<Cart | null>>;
   getOrders(): Promise<Result<readonly Order[]>>;
   getOrder(orderId: OrderId): Promise<Result<Order>>;
+  checkout(input: CheckoutInput): Promise<Result<CheckoutResponse>>;
+  verifyPayment?(reference: string): Promise<Result<{
+    success: boolean;
+    status: string;
+    orderId: string;
+    reference: string;
+    paystackReference?: string;
+  }>>;
 }
 
 export interface AccountRepository {

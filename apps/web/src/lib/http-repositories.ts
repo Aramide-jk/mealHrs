@@ -8,6 +8,7 @@ import type {
   VendorRepository,
   AdminRepository,
   Result,
+  CheckoutResponse,
 } from "@mealhrs/contracts";
 import { ok, fail } from "@mealhrs/contracts";
 
@@ -129,6 +130,17 @@ export function createHttpRepositories(baseUrl: string = process.env.API_URL || 
 
     async getOrder(orderId) {
       return fetchApi(`/v1/orders/${encodeURIComponent(orderId)}`);
+    },
+
+    async checkout(input) {
+      return fetchApi<CheckoutResponse>(`/v1/orders/checkout`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async verifyPayment(reference) {
+      return fetchApi(`/v1/payments/paystack/verify/${encodeURIComponent(reference)}`);
     },
   };
 

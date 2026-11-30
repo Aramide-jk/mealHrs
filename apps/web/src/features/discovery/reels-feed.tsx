@@ -47,7 +47,7 @@ export function ReelsFeed({ feeds }: Readonly<{ feeds: ReelFeeds }>) {
     if (!item.meal) return item;
     const preview = menuItems.find((entry) => entry.offer.id === item.meal?.offerId);
     if (!preview) return item;
-    const unavailable = preview.archived || preview.remainingToday < 1 || (preview.offer.orderingMode === "immediate" && !isImmediateOrderingOpen(schedule)) || preview.offer.availability.status === "unavailable";
+    const unavailable = preview.archived || preview.remainingToday < 1 || (preview.offer.orderingMode === "immediate" && !isImmediateOrderingOpen(schedule)) || preview.offer.availability?.status === "unavailable";
     return { ...item, meal: { ...item.meal, dishId: preview.dish.id, offerId: preview.offer.id, name: preview.dish.name, imageUrl: preview.dish.imageUrl, price: preview.offer.price, offerStatus: unavailable ? "unavailable" as const : preview.offer.orderingMode === "meal_drop" ? "preorder" as const : "available" as const } };
   }), [activeArea.id, feeds, menuItems, mode, schedule]);
   const feedRef = useRef<HTMLDivElement>(null);

@@ -153,6 +153,33 @@ describe("createHttpRepositories: Typed HTTP Repository Adapter", () => {
     }
   });
 
+  it("commerce.checkout: sends typed checkout payload to backend", async () => {
+    const repos = createHttpRepositories(serverUrl);
+    const result = await repos.commerce.checkout({
+      vendorId: asVendorId("vendor-amaka"),
+      fulfillmentMode: "delivery",
+      items: [],
+      customerName: "Teni Adebayo",
+      customerPhone: "+234 803 123 4567",
+      customerEmail: "customer@mealhrs.com",
+      totalNgn: 9500,
+    });
+
+    expect(result.ok).toBe(true);
+    const lastReq = requests[requests.length - 1];
+    expect(lastReq?.url).toBe("/v1/orders/checkout");
+    expect(lastReq?.method).toBe("POST");
+  });
+
+  it("commerce.verifyPayment: queries Paystack verification endpoint", async () => {
+    const repos = createHttpRepositories(serverUrl);
+    const result = await repos.commerce.verifyPayment?.("pstk_test_ref_123");
+
+    expect(result?.ok).toBe(true);
+    const lastReq = requests[requests.length - 1];
+    expect(lastReq?.url).toBe("/v1/payments/paystack/verify/pstk_test_ref_123");
+  });
+
   it("admin.getDashboard: fetches Super Admin overview snapshot", async () => {
     const repos = createHttpRepositories(serverUrl);
     const result = await repos.admin.getDashboard();

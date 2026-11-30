@@ -525,6 +525,50 @@ describe("API End-to-End Endpoint Verification", () => {
     expect(body.menu.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("GET /v1/payments/paystack/verify/:reference: verifies payment and marks order paid", async () => {
+    // 1. Checkout an order
+    const checkoutRes = await app.inject({
+      method: "POST",
+      url: "/v1/orders/checkout",
+      payload: {
+        vendorId: "vendor-amaka",
+        vendorName: "Amaka's Kitchen",
+        totalNgn: 7500,
+        subtotalNgn: 6700,
+        deliveryFeeNgn: 800,
+        packagingFeeNgn: 300,
+        fulfillmentMode: "delivery",
+        deliveryAddress: "12 Community Road, Ikotun, Lagos",
+        items: [{ name: "Party Jollof", quantity: 1, unitPrice: 6700 }],
+        paymentStatus: "pending",
+      },
+    });
+
+    expect(checkoutRes.statusCode).toBe(201);
+    const checkoutData = JSON.parse(checkoutRes.body);
+    const { order, paystackReference } = checkoutData;
+
+    // 2. Call verification endpoint
+    const verifyRes = await app.inject({
+      method: "GET",
+      url: `/v1/payments/paystack/verify/${paystackReference}`,
+    });
+
+    expect(verifyRes.statusCode).toBe(200);
+    const verifyData = JSON.parse(verifyRes.body);
+    expect(verifyData.success).toBe(true);
+    expect(verifyData.status).toBe("paid");
+    expect(verifyData.orderId).toBe(order.id);
+
+    // 3. Confirm order in DB reflects paid status
+    const orderRes = await app.inject({
+      method: "GET",
+      url: `/v1/orders/${order.id}`,
+    });
+    const orderInDb = JSON.parse(orderRes.body);
+    expect(orderInDb.paymentStatus).toBe("paid");
+  });
+
   it("GET /v1/admin/dashboard: returns commercial pulse and nationwide directory", async () => {
     const res = await app.inject({
       method: "GET",

@@ -29,7 +29,7 @@ export function CartView({ seed, deliveryFees, vendors, loadError = false }: { s
   const previewIssue = (itemId: string) => {
     const preview = previewItems.find((item) => item.offer.id === itemId);
     if (!preview) return null;
-    if (preview.archived || preview.offer.availability.status === "unavailable" || preview.remainingToday < 1) return "This meal is no longer available.";
+    if (preview.archived || preview.offer.availability?.status === "unavailable" || preview.remainingToday < 1) return "This meal is no longer available.";
     if (preview.offer.orderingMode === "immediate" && !isImmediateOrderingOpen(schedule)) return schedule.specialClosureNote || "Immediate ordering is closed right now.";
     if (preview.offer.orderingMode === "meal_drop") {
       const drop = mealDrops.find((entry) => entry.id === preview.offer.mealDropId);
