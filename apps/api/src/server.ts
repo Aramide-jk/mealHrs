@@ -107,15 +107,19 @@ export function buildServer(): FastifyInstance {
 
       return {
         post: {
-          id: `post-${vendor.id}`,
+          id: asSocialPostId(`post-${vendor.id}`),
           vendorId: asVendorId(vendor.id),
-          title: `${vendor.name} Special Daily Batch`,
-          videoUrl: "/assets/reels/jollof-plating.mp4",
           caption: vendor.description,
-          likesCount: 142,
-          commentsCount: 18,
-          timestamp: "2 hours ago",
-          associatedOfferId: featuredDish ? `offer-${featuredDish.id}` : undefined,
+          publishedAt: new Date().toISOString(),
+          media: {
+            kind: "image" as const,
+            src: featuredDish?.imageUrl || vendor.coverUrl || "/assets/hero-jollof.png",
+            width: 1080,
+            height: 1920,
+            alt: `${vendor.name} featured dish`,
+          },
+          engagement: { likes: 142, comments: 18, saves: 0 },
+          ...(featuredDish ? { linkedOfferId: `offer-${featuredDish.id}` } : {}),
         },
         vendor: {
           id: asVendorId(vendor.id),
@@ -141,6 +145,7 @@ export function buildServer(): FastifyInstance {
               slug: featuredDish.slug,
               description: featuredDish.description,
               category: featuredDish.category,
+              imageUrl: featuredDish.imageUrl,
               allergens: JSON.parse(featuredDish.allergens),
               optionGroups: JSON.parse(featuredDish.optionGroups),
             }
@@ -380,6 +385,7 @@ export function buildServer(): FastifyInstance {
         slug: d.slug,
         description: d.description,
         category: d.category,
+        imageUrl: d.imageUrl,
         allergens: JSON.parse(d.allergens),
         optionGroups: JSON.parse(d.optionGroups),
       },

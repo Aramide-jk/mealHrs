@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const initialAreas = areasResult.ok ? areasResult.data : [];
   const initialIsVendorCustomerView = cookieStore.get("mealhrs_vendor_view")?.value === "1";
   return (
-    <html lang="en-NG" suppressHydrationWarning>
+    <html lang="en-NG" suppressHydrationWarning data-scroll-behavior="smooth">
       <body suppressHydrationWarning>
         <Providers
           initialAreaId={initialAreaId}
